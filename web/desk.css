@@ -621,3 +621,58 @@ mark {
     widows: 2;
   }
 }
+
+/* 正式节选的原句定位状态与同句歧义确认 */
+.clip-item {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+  padding: .45rem .35rem .55rem;
+}
+.clip-item .split-row {
+  width: 100%;
+}
+.locator-state {
+  font-size: .82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.locator-ok {
+  color: var(--accent);
+}
+.locator-moved {
+  color: #694a17;
+}
+.clip-choices {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  margin: .15rem 0 .1rem;
+  padding: .4rem .5rem;
+  border: 1px dashed #c79a6b;
+  border-radius: .5rem;
+  background: #fbf3e6;
+}
+.clip-choice {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: .1rem;
+  min-height: 0;
+  padding: .35rem .55rem;
+  text-align: start;
+}
+.clip-choice-line {
+  font-weight: 600;
+  color: var(--warning);
+}
+.clip-choice-sentence {
+  font-size: .82rem;
+  font-weight: 400;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.clip-confirm-hint {
+  font-size: .82rem;
+  line-height: 1.45;
+}

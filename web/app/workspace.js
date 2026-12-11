@@ -6,6 +6,7 @@ import { ProofApprovals } from '../review/approvals.js';
 import { ProofClips, copyExcerpt } from '../review/clips.js';
 import { DraftShelf } from '../review/drafts.js';
 import { deliveryChecklist, downloadReport, downloadText, revisionSheet } from '../review/delivery.js';
+import { resolveExcerptOrigin, ORIGIN_STATUS } from '../document/origin.js';
 
 export class Workspace {
   #ui;
@@ -98,22 +99,55 @@ export class Workspace {
 
   async copySelection() {
     const editor = this.#editor();
-    const range = editor.range;
-    const text = editor.text.slice(range.start, range.end);
-    const ok = await copyExcerpt(navigator.clipboard, text);
-    editor.feedback(ok ? '节选已复制。' : '没有可复制的节选或剪贴板不可用。');
-    return ok;
+    const section = this.manuscript.active;
+    const outcome = resolveExcerptOrigin({
+      formalText: section.text,
+      workingText: editor.text,
+      range: editor.range,
+      composition: editor.pending
+    });
+
+    if (outcome.status === ORIGIN_STATUS.EMPTY) {
+      editor.feedback('请先在「' + section.title + '」中选择要复制的正文范围。');
+      this.#review.feedback('复制未执行：没有选中的文字。');
+      return false;
+    }
+    if (outcome.status === ORIGIN_STATUS.NEW_ONLY) {
+      const message = '复制未执行：所选只是新增候选，正式文稿中没有对应原文。请先确认候选写入正式文稿，或改选已有原文。';
+      editor.feedback(message);
+      this.#review.feedback(message);
+      return false;
+    }
+
+    const ok = await copyExcerpt(navigator.clipboard, outcome.text);
+    if (!ok) {
+      editor.feedback('正式原文已定位，但剪贴板不可用，复制失败。');
+      return false;
+    }
+    const mappedNote = editor.text !== section.text
+      ? '已按正式文稿第 ' + outcome.line + ' 行的原始范围取字'
+      : '已复制节选';
+    editor.feedback(mappedNote + '：「' + outcome.text + '」（' + section.title + ' · 修订 ' + section.revision + '）。');
+    return true;
   }
 
   collect() {
     const editor = this.#editor();
-    const clip = this.data.clips.collect(this.manuscript.active, editor.text, editor.range);
-    if (!clip) {
-      editor.feedback('请先选择要收藏的文字。');
+    const section = this.manuscript.active;
+    const result = this.data.clips.collectOrigin(section, editor.text, editor.range, {
+      manuscript: this.manuscript,
+      composition: editor.pending
+    });
+    if (!result.ok) {
+      editor.feedback(result.message);
+      this.#review.feedback(result.message);
       return false;
     }
-    editor.feedback('已收藏 ' + clip.title + ' 的节选。');
+    const clip = result.clip;
+    editor.feedback('已收藏正式节选「' + clip.text + '」（' + clip.title + ' · 修订 ' + clip.revision
+      + ' · 第 ' + clip.line + ' 行），原修订出处已随交接文件保存，可用于以后核对。');
     this.#review.render();
+    this.#review.feedback('已收藏正式节选「' + clip.text + '」，交接时可复查修订出处。');
     return true;
   }
 
@@ -142,13 +176,28 @@ export class Workspace {
   }
 
   exportHandoff() {
+    const manuscript = this.manuscript;
+    const clipEvidence = this.data.clips.evidence(manuscript);
+    const ambiguousClips = clipEvidence
+      .filter((clip) => clip.locator?.status === 'ambiguous')
+      .map((clip) => ({ id: clip.id, section: clip.section, text: clip.text, candidates: clip.locator.candidates }));
     const report = {
-      manuscript: this.manuscript.id,
-      clips: this.data.clips.evidence(this.manuscript),
-      marginNotes: this.data.margins.evidence(this.manuscript)
+      schema: 2,
+      kind: 'composition-desk-handoff',
+      manuscript: { id: manuscript.id, title: manuscript.title },
+      exportedAt: new Date().toISOString(),
+      clips: clipEvidence,
+      marginNotes: this.data.margins.evidence(manuscript),
+      revisionSources: revisionSheet(manuscript, this.#journal).entries,
+      verification: {
+        note: '每条正式节选均附 origin 原修订出处（文稿、小节、修订号、范围、原句锚点与指纹）与 locator 复查结果；status=ambiguous 时须由校对员在工作台确认。',
+        ambiguousClips
+      }
     };
-    downloadReport(this.manuscript, '节选与眉注', report);
-    this.#review.feedback('节选与眉注下载已发出。');
+    downloadReport(manuscript, '节选与眉注', report);
+    this.#review.feedback(ambiguousClips.length
+      ? '节选与眉注下载已发出；其中 ' + ambiguousClips.length + ' 条存在同句歧义，须请校对员确认后再交接。'
+      : '节选与眉注下载已发出，每条节选均附可复查的原修订出处与定位结果。');
   }
 
   exportRecording() {
